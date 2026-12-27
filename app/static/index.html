@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI CEO Decision OS</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d5bd7'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='system-ui,sans-serif' font-size='14' font-weight='800' fill='white'%3EAC%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">AC</div>
+        <div>
+          <h1 class="brand-title">AI CEO Decision OS</h1>
+          <p class="brand-sub">Real unit economics · Bounded scoring · Owner approval gate</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="safety-pill" title="Purchasing is locked until you approve within your spending limit">
+          Auto-Purchase: Locked
+        </span>
+        <button type="button" class="btn btn-secondary" id="open-csv-btn">Import CSV</button>
+        <button type="button" class="btn btn-primary" id="open-add-btn">+ Add Product</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <!-- KPI strip -->
+    <section class="kpi-grid" aria-label="Business summary metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Tracked Products</span>
+        <strong class="kpi-value" id="kpi-total">—</strong>
+        <span class="kpi-meta" id="kpi-scored">— scored</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Average Net Margin</span>
+        <strong class="kpi-value" id="kpi-margin">—</strong>
+        <span class="kpi-meta" id="kpi-min-margin">Min threshold: —</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">SELL / TEST Ready</span>
+        <strong class="kpi-value" id="kpi-ready">—</strong>
+        <span class="kpi-meta" id="kpi-rejects">— HOLD / REJECT</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Demand Data Missing</span>
+        <strong class="kpi-value" id="kpi-demand-missing">—</strong>
+        <span class="kpi-meta">Shown honestly (never faked)</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Owner Spending Limit</span>
+        <strong class="kpi-value" id="kpi-limit">—</strong>
+        <span class="kpi-meta" id="kpi-quotes">— supplier quotes</span>
+      </article>
+    </section>
+
+    <!-- Tabs -->
+    <div class="tabs-bar" role="tablist" aria-label="Dashboard sections">
+      <button type="button" role="tab" id="tab-opportunities" aria-selected="true" class="tab-btn" data-panel="panel-opportunities">Opportunities</button>
+      <button type="button" role="tab" id="tab-lifecycle" aria-selected="false" class="tab-btn" data-panel="panel-lifecycle">Lifecycle Board</button>
+      <button type="button" role="tab" id="tab-quotes" aria-selected="false" class="tab-btn" data-panel="panel-quotes">Supplier Quotes</button>
+      <button type="button" role="tab" id="tab-pnl" aria-selected="false" class="tab-btn" data-panel="panel-pnl">Orders &amp; P&amp;L</button>
+      <button type="button" role="tab" id="tab-decisions" aria-selected="false" class="tab-btn" data-panel="panel-decisions">Decisions &amp; Settings</button>
+    </div>
+
+    <!-- Panel 1: Opportunities -->
+    <section id="panel-opportunities" role="tabpanel" aria-labelledby="tab-opportunities">
+      <div class="panel-inner">
+        <div class="top-opps-section">
+          <div class="section-head">
+            <h2>Top Opportunities (Target: up to 3/day)</h2>
+            <span class="muted">Requires Owner Approval before any purchase</span>
+          </div>
+          <div id="top-opps-grid" class="opps-grid"></div>
+        </div>
+
+        <div class="section-head toolbar">
+          <h2 id="products-table-caption">All Evaluated Products</h2>
+          <div class="filters">
+            <input type="search" id="search-input" placeholder="Search name or category…" aria-label="Search products">
+            <select id="filter-decision" aria-label="Filter by decision">
+              <option value="">All Decisions</option>
+              <option value="SELL">SELL</option>
+              <option value="TEST">TEST</option>
+              <option value="HOLD">HOLD</option>
+              <option value="REJECT">REJECT</option>
+            </select>
+            <select id="filter-stage" aria-label="Filter by lifecycle stage">
+              <option value="">All Stages</option>
+              <option value="TESTING">TESTING</option>
+              <option value="GROWING">GROWING</option>
+              <option value="STABLE">STABLE</option>
+              <option value="WEAK">WEAK</option>
+              <option value="REMOVE_CANDIDATE">REMOVE_CANDIDATE</option>
+            </select>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="products-table-caption" class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Decision</th>
+                <th>Score</th>
+                <th>Net Profit</th>
+                <th>Margin / ROI</th>
+                <th>Demand</th>
+                <th>Lifecycle</th>
+                <th>Quotes</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="products-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 2: Lifecycle Board -->
+    <section id="panel-lifecycle" role="tabpanel" aria-labelledby="tab-lifecycle" hidden>
+      <div class="panel-inner">
+        <div class="section-head">
+          <h2>Product Lifecycle Board</h2>
+          <span class="muted">Protects products from premature 2-day removal — requires 3 optimization attempts or loss before REMOVE_CANDIDATE</span>
+        </div>
+        <div id="lifecycle-board" class="kanban-grid"></div>
+      </div>
+    </section>
+
+    <!-- Panel 3: Supplier Quotes -->
+    <section id="panel-quotes" role="tabpanel" aria-labelledby="tab-quotes" hidden>
+      <div class="panel-inner">
+        <div class="section-head">
+          <h2 id="quotes-table-caption">Global Supplier Quote Comparison</h2>
+          <span class="muted">Sorted by true landed cost (unit + shipping + customs)</span>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="quotes-table-caption" class="table-wrapper">
+          <table class="data-table quotes-table">
+            <thead>
+              <tr>
+                <th>Supplier</th>
+                <th>Product</th>
+                <th>Type / Country</th>
+                <th>Unit Cost</th>
+                <th>Ship + Customs</th>
+                <th>Landed Cost</th>
+                <th>MOQ</th>
+                <th>Lead Time</th>
+                <th>Reliability</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="quotes-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 4: Orders & Actual P&L -->
+    <section id="panel-pnl" role="tabpanel" aria-labelledby="tab-pnl" hidden>
+      <div class="panel-inner">
+        <div class="kpi-grid" aria-label="Actual P&L summary">
+          <article class="kpi-card">
+            <span class="kpi-label">Net Revenue</span>
+            <strong class="kpi-value" id="pnl-net-rev">—</strong>
+            <span class="kpi-meta" id="pnl-gross-refund">Gross — · Refunds —</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">COGS &amp; Fees</span>
+            <strong class="kpi-value" id="pnl-costs">—</strong>
+            <span class="kpi-meta" id="pnl-extra-exp">Extra expenses: —</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Actual Net Profit</span>
+            <strong class="kpi-value" id="pnl-profit">—</strong>
+            <span class="kpi-meta" id="pnl-margin">Margin: —</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Actual Return Rate</span>
+            <strong class="kpi-value" id="pnl-return-rate">—</strong>
+            <span class="kpi-meta" id="pnl-orders-meta">— orders</span>
+          </article>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h2>Record Real Order</h2>
+            <p class="muted">Track actual selling price, COGS, fees, ad spend, and refunds.</p>
+            <form id="order-form" class="form-grid">
+              <label class="span-2">
+                <span>Product *</span>
+                <select name="product_id" id="order-product-select" required></select>
+              </label>
+              <label>
+                <span>Order Ref (idempotency)</span>
+                <input type="text" name="order_ref" placeholder="Optional e.g. INV-1001">
+              </label>
+              <label>
+                <span>Channel</span>
+                <select name="channel">
+                  <option value="direct_store">Direct Store</option>
+                  <option value="marketplace">Marketplace</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="offline">Offline</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label><span>Quantity</span><input type="number" min="1" name="quantity" value="1" required></label>
+              <label><span>Unit Price *</span><input type="number" step="0.01" min="0" name="unit_price" required></label>
+              <label><span>Total Actual COGS + Ship *</span><input type="number" step="0.01" min="0" name="unit_cost_total" required></label>
+              <label><span>Platform Fee</span><input type="number" step="0.01" min="0" name="platform_fee" value="0"></label>
+              <label><span>Payment Fee</span><input type="number" step="0.01" min="0" name="payment_fee" value="0"></label>
+              <label><span>Ad Spend</span><input type="number" step="0.01" min="0" name="ad_spend" value="0"></label>
+              <label><span>Other Cost</span><input type="number" step="0.01" min="0" name="other_cost" value="0"></label>
+              <label>
+                <span>Status</span>
+                <select name="status">
+                  <option value="PLACED">PLACED</option>
+                  <option value="SHIPPED">SHIPPED</option>
+                  <option value="DELIVERED">DELIVERED</option>
+                  <option value="RETURNED">RETURNED</option>
+                  <option value="REFUNDED">REFUNDED</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+              </label>
+              <button type="submit" class="btn btn-primary span-2">Save Order</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Record Business Expense</h2>
+            <p class="muted">Track overhead not tied to a single order (software, samples, packaging, tax).</p>
+            <form id="expense-form" class="form-stack">
+              <label>
+                <span>Category</span>
+                <select name="category">
+                  <option value="ads">Ads</option>
+                  <option value="inventory_purchase">Inventory Purchase</option>
+                  <option value="shipping">Shipping</option>
+                  <option value="packaging">Packaging</option>
+                  <option value="software">Software / Tools</option>
+                  <option value="tax">Tax / GST</option>
+                  <option value="refund">Refund Adjustment</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label><span>Amount *</span><input type="number" step="0.01" min="0.01" name="amount" required></label>
+              <label><span>Description *</span><input type="text" name="description" required placeholder="e.g., Sample order courier fee"></label>
+              <button type="submit" class="btn btn-secondary">Log Expense</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2 id="variance-table-caption">Estimated vs Actual Profit (Learning Feedback)</h2>
+          <span class="muted">Shows where real orders beat or miss the pre-launch estimate</span>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="variance-table-caption" class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Orders / Units</th>
+                <th>Est. Profit / Unit</th>
+                <th>Actual Profit / Unit</th>
+                <th>Variance / Unit</th>
+                <th>Actual Return %</th>
+                <th>Total Actual Profit</th>
+              </tr>
+            </thead>
+            <tbody id="variance-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="section-head">
+          <h2 id="orders-table-caption">Recent Orders</h2>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="orders-table-caption" class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order Ref</th>
+                <th>Product</th>
+                <th>Channel</th>
+                <th>Qty × Price</th>
+                <th>Actual Costs</th>
+                <th>Refund</th>
+                <th>Net Profit</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="orders-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 5: Decisions & Settings -->
+    <section id="panel-decisions" role="tabpanel" aria-labelledby="tab-decisions" hidden>
+      <div class="panel-inner two-col">
+        <div class="card">
+          <h2>Guardrails &amp; System Settings</h2>
+          <p class="muted">Controls enforced on every evaluation and owner approval request.</p>
+          <form id="settings-form" class="form-stack">
+            <label>
+              <span>Default Currency</span>
+              <select name="default_currency" id="setting-currency">
+                <option value="INR">INR (₹)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+              </select>
+            </label>
+            <label>
+              <span>Owner Spending Limit (per approval)</span>
+              <input type="number" step="0.01" min="0" name="owner_spending_limit" id="setting-limit" required>
+            </label>
+            <label>
+              <span>Minimum Net Margin % (blocks SELL below this)</span>
+              <input type="number" step="0.1" min="0" max="90" name="min_margin_pct" id="setting-margin" required>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="auto_scan_enabled" id="setting-autoscan">
+              <span>Enable periodic background re-evaluation (off by default)</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Save Guardrails</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Owner Decision Audit Log</h2>
+          <p class="muted">Every approval, rejection, and optimization directive with timestamps.</p>
+          <div id="decisions-list" class="audit-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Dialog 1: Add / Edit Product -->
+  <dialog id="add-dialog" closedby="any" aria-labelledby="add-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="add-dialog-title">Add &amp; Evaluate Product</h2>
+        <button type="button" class="icon-btn" id="close-add-dialog" aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="add-product-form" class="form-grid">
+        <label class="span-2">
+          <span>Product Name *</span>
+          <input type="text" name="name" required autofocus placeholder="e.g., Rechargeable Desk LED Lamp">
+        </label>
+        <label>
+          <span>Category</span>
+          <input type="text" name="category" value="General">
+        </label>
+        <label>
+          <span>Currency</span>
+          <select name="currency">
+            <option value="INR">INR</option>
+            <option value="USD">USD</option>
+            <option value="EUR">EUR</option>
+            <option value="GBP">GBP</option>
+          </select>
+        </label>
+        <label>
+          <span>Supplier Unit Cost *</span>
+          <input type="number" step="0.01" min="0" name="cost" value="120" required>
+        </label>
+        <label>
+          <span>Selling Price *</span>
+          <input type="number" step="0.01" min="0" name="selling_price" value="399" required>
+        </label>
+        <label>
+          <span>Shipping Cost</span>
+          <input type="number" step="0.01" min="0" name="shipping_cost" value="50">
+        </label>
+        <label>
+          <span>Customs Duty</span>
+          <input type="number" step="0.01" min="0" name="customs_duty" value="0">
+        </label>
+        <label>
+          <span>Taxes / GST</span>
+          <input type="number" step="0.01" min="0" name="taxes" value="0">
+        </label>
+        <label>
+          <span>Platform Fee</span>
+          <input type="number" step="0.01" min="0" name="platform_fee" value="25">
+        </label>
+        <label>
+          <span>Payment Fee</span>
+          <input type="number" step="0.01" min="0" name="payment_fee" value="10">
+        </label>
+        <label>
+          <span>Ad Cost / Order (CAC)</span>
+          <input type="number" step="0.01" min="0" name="ad_cost" value="40">
+        </label>
+        <label>
+          <span>Return / RTO Rate %</span>
+          <input type="number" step="0.1" min="0" max="100" name="return_rate_pct" value="8">
+        </label>
+        <label>
+          <span>Other Costs</span>
+          <input type="number" step="0.01" min="0" name="other_cost" value="0">
+        </label>
+        <label>
+          <span>Competitor Listings</span>
+          <input type="number" min="0" name="listings" value="120">
+        </label>
+        <label>
+          <span>Competitor Avg Reviews</span>
+          <input type="number" min="0" name="reviews" value="180">
+        </label>
+        <label>
+          <span>Demand Score (0–100, optional)</span>
+          <input type="number" step="0.1" min="0" max="100" name="demand_score" placeholder="Leave blank if unknown">
+        </label>
+        <label>
+          <span>Business Model</span>
+          <select name="business_model">
+            <option value="inventory_resale">Inventory Resale</option>
+            <option value="supplier_direct">Supplier-Direct Fulfilment</option>
+            <option value="marketplace_affiliate">Marketplace / Affiliate</option>
+          </select>
+        </label>
+
+        <div class="live-preview span-2" id="live-econ-preview">
+          <span>Landed Cost: <strong id="prev-landed">—</strong></span>
+          <span>Total Cost: <strong id="prev-total">—</strong></span>
+          <span>Net Profit: <strong id="prev-profit">—</strong></span>
+          <span>Margin: <strong id="prev-margin">—</strong></span>
+        </div>
+
+        <div class="dialog-actions span-2">
+          <button type="button" class="btn btn-secondary" id="cancel-add-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save &amp; Evaluate</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Dialog 2: CSV Import -->
+  <dialog id="csv-dialog" closedby="any" aria-labelledby="csv-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="csv-dialog-title">Import Products CSV</h2>
+        <button type="button" class="icon-btn" id="close-csv-dialog" aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="muted">
+        Required columns: <code>name,cost,selling_price</code>. Optional:
+        <code>category,currency,shipping_cost,customs_duty,taxes,platform_fee,payment_fee,ad_cost,return_rate_pct,other_cost,listings,reviews,demand_score</code>
+      </p>
+      <form id="csv-import-form" class="form-stack">
+        <label>
+          <span>Choose CSV file</span>
+          <input type="file" id="csv-file-input" accept=".csv,text/csv" autofocus>
+        </label>
+        <label>
+          <span>Or paste CSV directly</span>
+          <textarea id="csv-text-input" rows="6" placeholder="name,cost,selling_price,shipping_cost,platform_fee,ad_cost,return_rate_pct,listings,reviews,demand_score&#10;Portable Blender,280,899,70,60,110,10,150,240,72"></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" id="cancel-csv-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Import &amp; Evaluate</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Dialog 3: Product Detail & Owner Approval Gate -->
+  <dialog id="detail-dialog" closedby="any" aria-labelledby="detail-dialog-title" class="dialog-wide">
+    <div class="dialog-inner" id="detail-dialog-body"></div>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
