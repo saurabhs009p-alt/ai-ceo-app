@@ -628,9 +628,9 @@ async function openDetail(productId) {
           <h3>Score Breakdown (Bounded 0–100)</h3>
           <div class="kv"><span>Profit (max 40)</span><strong>${ev.profit_score.toFixed(2)}</strong></div>
           <div class="kv"><span>Demand (max 25)</span><strong>${ev.demand_score_norm.toFixed(2)}</strong></div>
-          <div class="kv"><span>Competition Relief (max 20)</span><strong>${ev.competition_component.toFixed(2)}</strong></div>
+          <div class="kv"><span>Competition (max 20)</span><strong>${ev.competition_component.toFixed(2)}</strong></div>
           <div class="kv"><span>Supplier Bonus (max 15)</span><strong>${ev.supplier_bonus.toFixed(2)}</strong></div>
-          <div class="kv"><span>Risk Penalty</span><strong class="text-bad">-${ev.risk_penalty.toFixed(2)}</strong></div>
+          <div class="kv"><span>Risk Penalty</span><strong class="${ev.risk_penalty > 0 ? "text-bad" : ""}">${ev.risk_penalty > 0 ? "-" : ""}${ev.risk_penalty.toFixed(2)}</strong></div>
           <div class="kv" style="border-top:1px solid var(--border);margin-top:0.25rem;padding-top:0.35rem;">
             <span><strong>Total Score</strong></span><strong>${ev.total_score.toFixed(2)}/100</strong>
           </div>

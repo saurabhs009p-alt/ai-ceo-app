@@ -152,8 +152,12 @@ def evaluate_product(
         decision = "HOLD" if total_score >= 40 else "REJECT"
         reasons.append(f"Guardrail: net margin below minimum threshold ({min_margin_pct:.1f}%)")
     elif total_score >= 70 and confidence >= 60 and economics.margin_pct >= 18:
-        decision = "SELL"
-        reasons.append("Strong opportunity — requires Owner Approval Gate before purchasing")
+        if demand_score is None and best_quote is None:
+            decision = "TEST"
+            reasons.append("Guardrail: missing both demand signal and supplier quote — capped at TEST")
+        else:
+            decision = "SELL"
+            reasons.append("Strong opportunity — requires Owner Approval Gate before purchasing")
     elif total_score >= 45:
         decision = "TEST"
         reasons.append("Worth a small capped test once missing data/quotes are verified")
