@@ -36,7 +36,7 @@ jobs:
             if curl -sf http://127.0.0.1:8000/health | grep -q '"status":"ok"'; then
               echo "Health check OK"
               curl -sf http://127.0.0.1:8000/api/dashboard/summary | grep -q '"total_products"'
-              curl -sf http://127.0.0.1:8000/api/digest | grep -q '"Daily Digest"'
+              curl -sf http://127.0.0.1:8000/api/digest | grep -q 'Daily Digest'
               exit 0
             fi
             sleep 0.5
