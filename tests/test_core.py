@@ -298,3 +298,88 @@ def test_reasoning_llm_fallback_label():
     finally:
         object.__setattr__(config.settings, "llm_provider", orig_provider)
 
+
+def test_daily_digest_and_fx_conversion_and_backup():
+    from app.alerts import build_daily_digest, dispatch_daily_digest
+    from app.connectors import fetch_shopify_products, get_connectors_status
+    from app.fx import convert_currency
+
+    assert convert_currency(10, "USD", "INR") == 840.0
+    assert convert_currency(100, "INR", "INR") == 100.0
+    assert convert_currency(840, "INR", "USD") == 10.0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Database(os.path.join(tmp, "ops.db"))
+        p, _ = db.upsert_product({
+            "name": "Steel Bottle",
+            "cost": 180,
+            "selling_price": 599,
+            "shipping_cost": 50,
+            "platform_fee": 35,
+            "payment_fee": 15,
+            "ad_cost": 60,
+            "return_rate_pct": 5,
+            "demand_score": 80,
+        })
+        db.add_quote(p["id"], {
+            "supplier_name": "Verified Steel Co",
+            "unit_cost": 165,
+            "shipping_per_unit": 30,
+            "reliability_score": 90,
+            "verified": True,
+        })
+        run_product_evaluation(db, p["id"])
+
+        digest = build_daily_digest(db)
+        assert "Daily Digest" in digest["text"]
+        assert len(digest["top_opportunities"]) == 1
+
+        dispatched = dispatch_daily_digest(db, dry_run=True)
+        assert dispatched["dry_run"] is True
+
+        backup = db.create_backup(os.path.join(tmp, "backups"))
+        assert os.path.exists(backup["path"])
+        assert backup["size_bytes"] > 0
+
+    status = get_connectors_status()
+    assert "shopify" in status and "amazon_sp_api" in status and "indiamart" in status
+    items, meta = fetch_shopify_products()
+    assert items == [] and meta["status"] == "not_configured"
+
+
+def test_owner_api_key_guard():
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    from app import config
+    from app.auth import verify_owner_request
+
+    def make_req(headers: dict[str, str]) -> Request:
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/products",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+        }
+        return Request(scope)
+
+    def assert_401(headers: dict[str, str]) -> None:
+        try:
+            verify_owner_request(make_req(headers))
+        except HTTPException as exc:
+            assert exc.status_code == 401
+            return
+        raise AssertionError(f"Expected 401 for headers={headers}")
+
+    orig_key = config.settings.owner_api_key
+    try:
+        object.__setattr__(config.settings, "owner_api_key", "super-secret-key")
+        assert_401({})
+        assert_401({"X-API-Key": "wrong"})
+
+        # Valid X-API-Key and Bearer token both pass
+        verify_owner_request(make_req({"X-API-Key": "super-secret-key"}))
+        verify_owner_request(make_req({"Authorization": "Bearer super-secret-key"}))
+    finally:
+        object.__setattr__(config.settings, "owner_api_key", orig_key)
+
+

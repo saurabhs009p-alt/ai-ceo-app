@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import create_router, mount_ui
+from app.api import create_public_router, create_router, mount_ui
 from app.config import settings
 from app.db import Database
 from app.service import evaluate_unscored_products, run_product_evaluation
@@ -59,11 +59,12 @@ def create_app(db_path: str | None = None, seed_csv: bool = True) -> FastAPI:
 
     application = FastAPI(
         title="AI CEO Decision OS",
-        description="Real unit economics, bounded 0-100 scoring, supplier quote comparison, product lifecycle, and owner approval gates.",
-        version="2.0.0",
+        description="Real unit economics, bounded 0-100 scoring, supplier quote comparison, product lifecycle, P&L ledger, alerts, and owner approval gates.",
+        version="2.1.0",
         lifespan=lifespan,
     )
     application.state.db = db
+    application.include_router(create_public_router())
     application.include_router(create_router(db))
     mount_ui(application)
     return application

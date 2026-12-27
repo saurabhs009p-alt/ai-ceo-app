@@ -20,7 +20,7 @@ A clean, SQLite-backed product research, landed-cost economics, supplier quote c
 - **Owner Approval Dashboard UI** ([app/static/](app/static/)): Served directly at `/` with live landed-cost preview, CSV import, lifecycle board, supplier quote table, and guardrail settings.
 - **Backwards-compatible endpoints**: `/analyze`, `/analyze-bulk`, `/auto-products`, and `/logs` remain available and now run on the fixed engine + SQLite.
 
-## Quickstart
+## Quickstart (Local)
 
 ```bash
 python3 -m venv .venv
@@ -30,17 +30,33 @@ cp .env.example .env  # optional
 uvicorn main:app --reload
 ```
 
+## Quickstart (Docker)
+
+```bash
+cp .env.example .env  # set OWNER_API_KEY for public deployments
+docker compose up --build -d
+```
+
 Open:
 - Dashboard UI: `http://127.0.0.1:8000/`
 - API Docs (Swagger): `http://127.0.0.1:8000/docs`
+- Health Check: `http://127.0.0.1:8000/health`
+
+## Production & Operations (v2.1)
+- **Daily Digest & Alerts** (`app/alerts.py`): `GET /api/digest`, `POST /api/digest/send` (Telegram, Webhook, SMTP Email — honest `not_configured` status when unset).
+- **Optional Owner Auth** (`app/auth.py`): Set `OWNER_API_KEY` to protect `/api/*` and legacy routes with constant-time `X-API-Key` / Bearer verification (`/health` stays open).
+- **Data Ownership & Backups**: `GET /api/export/products.csv`, `GET /api/export/orders.csv`, `POST /api/admin/backup` (safe SQLite online backup).
+- **FX Conversion** (`app/fx.py`): `GET /api/fx/rates`, `GET /api/fx/convert`, `GET /api/fx/refresh`.
+- **Official Connectors** (`app/connectors.py`): `GET /api/connectors`, `POST /api/connectors/shopify/sync` (Amazon SP-API & IndiaMART require your seller credentials).
+- **GitHub Actions CI**: `.github/workflows/ci.yml` runs syntax checks, unit tests, and live server health/summary/digest checks on every push/PR.
 
 ## Running Tests
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q
+pytest -v
 ```
 
 ## Notes on Reality
-- This is **not** a magic push-button autonomous business. Official marketplace/supplier integrations, payment reconciliation, and live LLM reasoning keys are tracked as next steps in [docs/IMPLEMENTATION_TRACKER.md](docs/IMPLEMENTATION_TRACKER.md).
-- Legacy `data.json` has been removed from the active tree (still accessible in git history).
+- External services (Gemini/OpenAI, Telegram/Email/Webhook, Shopify, Amazon SP-API, IndiaMART, `pytrends`) require **your own API credentials**. Nothing is mocked or faked when credentials are missing.
+- Heavy Phase 4–8 systems remain cleanly parked in [docs/FUTURE_BACKLOG.md](docs/FUTURE_BACKLOG.md).

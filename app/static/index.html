@@ -341,6 +341,27 @@
           <div id="decisions-list" class="audit-list"></div>
         </div>
       </div>
+
+      <div class="panel-inner two-col" style="margin-top:0.2rem;">
+        <div class="card">
+          <h2>Daily Digest &amp; Operations</h2>
+          <p class="muted">Preview or dispatch your daily opportunity &amp; P&amp;L report, export CSVs, or snapshot SQLite safely.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.8rem;">
+            <button type="button" class="btn btn-secondary" id="preview-digest-btn">Preview Digest</button>
+            <button type="button" class="btn btn-primary" id="send-digest-btn">Send Alert Digest</button>
+            <button type="button" class="btn btn-secondary" id="backup-db-btn">Backup SQLite DB</button>
+            <a class="btn btn-secondary" href="/api/export/products.csv" download="ai_ceo_products.csv" style="text-decoration:none;">Export Products CSV</a>
+            <a class="btn btn-secondary" href="/api/export/orders.csv" download="ai_ceo_orders.csv" style="text-decoration:none;">Export Orders CSV</a>
+          </div>
+          <pre id="digest-preview-box" style="margin-top:0.85rem;padding:0.75rem;border-radius:8px;border:1px solid var(--border);background:var(--surface-alt);font-size:0.78rem;white-space:pre-wrap;max-height:240px;overflow:auto;" hidden></pre>
+        </div>
+
+        <div class="card">
+          <h2>Integrations &amp; Security Status</h2>
+          <p class="muted">Honest runtime status of optional external integrations (nothing mocked).</p>
+          <div id="system-status-list" class="audit-list"></div>
+        </div>
+      </div>
     </section>
   </main>
 

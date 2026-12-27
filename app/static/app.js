@@ -365,7 +365,7 @@ function renderPnL() {
 }
 
 async function refreshAll() {
-  const [summary, products, quotes, decisions, settings, orders, pnl] = await Promise.all([
+  const [summary, products, quotes, decisions, settings, orders, pnl, sysStatus] = await Promise.all([
     api("/api/dashboard/summary"),
     api("/api/products"),
     api("/api/quotes"),
@@ -373,6 +373,7 @@ async function refreshAll() {
     api("/api/settings"),
     api("/api/orders?limit=200"),
     api("/api/pnl/summary"),
+    api("/api/system/status"),
   ]);
   state.summary = summary;
   state.products = products;
@@ -389,6 +390,7 @@ async function refreshAll() {
   renderQuotesTable();
   renderPnL();
   renderDecisionsAndSettings();
+  renderSystemStatus(sysStatus);
 }
 
 document.getElementById("order-form").addEventListener("submit", async (e) => {

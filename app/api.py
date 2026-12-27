@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Body, FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Body, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app.alerts import build_daily_digest, dispatch_daily_digest, get_configured_channels
+from app.auth import is_auth_enabled, verify_owner_request
+from app.config import settings
+from app.connectors import fetch_shopify_products, get_connectors_status
 from app.db import Database
 from app.finance import calculate_unit_economics
+from app.fx import DEFAULT_USD_RATES, convert_currency, fetch_live_usd_rates
 from app.lifecycle import OPTIMIZATION_PLAYBOOK, validate_lifecycle_transition
 from app.schemas import (
     EvaluateRequest,
@@ -32,16 +39,39 @@ from app.sources import parse_products_csv
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_router(db: Database) -> APIRouter:
-    router = APIRouter()
+def create_public_router() -> APIRouter:
+    pub = APIRouter()
 
-    # ---------- HEALTH ----------
-    @router.get("/health")
+    @pub.get("/health")
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "database": "sqlite",
+            "auto_purchase": "locked_requires_owner_approval",
+            "auth_enabled": is_auth_enabled(),
+        }
+
+    return pub
+
+
+def create_router(db: Database) -> APIRouter:
+    router = APIRouter(dependencies=[Depends(verify_owner_request)])
+
+    # ---------- SYSTEM STATUS ----------
+    @router.get("/api/system/status")
+    def system_status() -> dict[str, Any]:
+        return {
+            "version": "2.1.0",
+            "auth_enabled": is_auth_enabled(),
+            "llm_provider": settings.llm_provider,
+            "llm_key_present": bool(
+                (settings.llm_provider == "gemini" and settings.gemini_api_key)
+                or (settings.llm_provider == "openai" and settings.openai_api_key)
+            ),
+            "pytrends_enabled": settings.enable_pytrends,
+            "alert_channels": get_configured_channels(),
+            "connectors": get_connectors_status(),
             "auto_purchase": "locked_requires_owner_approval",
         }
 
@@ -402,6 +432,118 @@ def create_router(db: Database) -> APIRouter:
     @router.patch("/api/settings")
     def patch_settings(payload: SettingsUpdate) -> dict[str, Any]:
         return db.update_settings(payload.model_dump(exclude_unset=True))
+
+    # ---------- DAILY DIGEST & ALERTS ----------
+    @router.get("/api/digest")
+    def preview_digest() -> dict[str, Any]:
+        return build_daily_digest(db)
+
+    @router.post("/api/digest/send")
+    def send_digest(dry_run: bool = Query(default=False)) -> dict[str, Any]:
+        return dispatch_daily_digest(db, dry_run=dry_run)
+
+    # ---------- FX CURRENCY CONVERSION ----------
+    @router.get("/api/fx/rates")
+    def get_fx_rates() -> dict[str, Any]:
+        return {"source": "reference_baseline", "base": "USD", "rates": DEFAULT_USD_RATES}
+
+    @router.get("/api/fx/refresh")
+    def refresh_fx_rates() -> dict[str, Any]:
+        return fetch_live_usd_rates()
+
+    @router.get("/api/fx/convert")
+    def fx_convert(
+        amount: float = Query(..., ge=0),
+        from_currency: str = Query(..., min_length=3, max_length=3),
+        to_currency: str = Query(..., min_length=3, max_length=3),
+    ) -> dict[str, Any]:
+        try:
+            converted = convert_currency(amount, from_currency, to_currency)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "amount": amount,
+            "from_currency": from_currency.upper(),
+            "to_currency": to_currency.upper(),
+            "converted_amount": converted,
+            "rate_source": "reference_baseline",
+        }
+
+    # ---------- CSV EXPORTS & SAFE SQLITE BACKUP ----------
+    @router.get("/api/export/products.csv")
+    def export_products_csv() -> Response:
+        views = [build_product_view(db, p) for p in db.list_products()]
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "id", "name", "category", "currency", "business_model", "lifecycle_stage",
+            "cost", "selling_price", "shipping_cost", "customs_duty", "taxes",
+            "platform_fee", "payment_fee", "ad_cost", "return_rate_pct", "other_cost",
+            "listings", "reviews", "demand_score", "demand_source",
+            "score", "confidence", "decision", "net_profit", "margin_pct", "roi_pct",
+        ])
+        for v in views:
+            ev = v["latest_evaluation"] or {}
+            writer.writerow([
+                v["id"], v["name"], v["category"], v["currency"], v["business_model"], v["lifecycle_stage"],
+                v["cost"], v["selling_price"], v["shipping_cost"], v["customs_duty"], v["taxes"],
+                v["platform_fee"], v["payment_fee"], v["ad_cost"], v["return_rate_pct"], v["other_cost"],
+                v["listings"], v["reviews"], "" if v["demand_score"] is None else v["demand_score"], v["demand_source"],
+                ev.get("total_score", ""), ev.get("confidence_score", ""), ev.get("decision", ""),
+                ev.get("net_profit", ""), ev.get("margin_pct", ""), ev.get("roi_pct", ""),
+            ])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="ai_ceo_products.csv"'},
+        )
+
+    @router.get("/api/export/orders.csv")
+    def export_orders_csv() -> Response:
+        orders = db.list_orders(limit=500)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "id", "order_ref", "product_id", "product_name", "channel", "quantity",
+            "unit_price", "gross_revenue", "unit_cost_total", "platform_fee", "payment_fee",
+            "ad_spend", "refund_amount", "other_cost", "actual_net_profit", "status", "currency", "created_at",
+        ])
+        for o in orders:
+            writer.writerow([
+                o["id"], o["order_ref"], o["product_id"], o.get("product_name", ""), o["channel"], o["quantity"],
+                o["unit_price"], o["gross_revenue"], o["unit_cost_total"], o["platform_fee"], o["payment_fee"],
+                o["ad_spend"], o["refund_amount"], o["other_cost"], o["actual_net_profit"], o["status"], o["currency"], o["created_at"],
+            ])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="ai_ceo_orders.csv"'},
+        )
+
+    @router.post("/api/admin/backup")
+    def trigger_backup() -> dict[str, Any]:
+        try:
+            return db.create_backup()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ---------- MARKETPLACE CONNECTORS ----------
+    @router.get("/api/connectors")
+    def list_connectors() -> dict[str, Any]:
+        return get_connectors_status()
+
+    @router.post("/api/connectors/shopify/sync")
+    def sync_shopify(limit: int = Query(default=25, ge=1, le=100)) -> dict[str, Any]:
+        cfg = db.get_settings()
+        items, meta = fetch_shopify_products(limit=limit, default_currency=cfg["default_currency"])
+        if not meta.get("ok"):
+            return {**meta, "imported_count": 0}
+        imported = []
+        for item in items:
+            product, created = db.upsert_product(item.model_dump(), demand_source="unavailable")
+            ev = run_product_evaluation(db, product["id"], source="shopify")
+            imported.append({"product_id": product["id"], "name": product["name"], "created": created, "decision": ev["decision"]})
+        return {**meta, "imported_count": len(imported), "imported": imported}
 
     # ---------- LEGACY-COMPATIBLE ROUTES ----------
     @router.post("/analyze")
