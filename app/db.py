@@ -986,3 +986,22 @@ class Database:
             self.upsert_product(payload, demand_source="unavailable")
             seeded += 1
         return seeded
+
+    # ---------- BACKUP ----------
+    def create_backup(self, backup_dir: str | None = None) -> dict[str, Any]:
+        """Create a consistent SQLite snapshot using the built-in online backup API."""
+        if self.db_path == ":memory:":
+            raise ValueError("Cannot snapshot an in-memory SQLite database to disk")
+        target_dir = Path(backup_dir) if backup_dir else (Path(self.db_path).parent / "backups")
+        target_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dest = target_dir / f"ai_ceo_{stamp}.db"
+        with sqlite3.connect(self.db_path) as src, sqlite3.connect(str(dest)) as dst:
+            src.backup(dst)
+        return {
+            "filename": dest.name,
+            "path": str(dest),
+            "size_bytes": dest.stat().st_size,
+            "created_at": utc_now_iso(),
+        }
+

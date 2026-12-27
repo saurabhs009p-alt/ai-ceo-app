@@ -38,8 +38,22 @@ function showBanner(msg, kind = "ok") {
   }, 5000);
 }
 
+function openAuthDialog(msg = "") {
+  const dlg = document.getElementById("auth-dialog");
+  const errEl = document.getElementById("auth-error");
+  if (!dlg) return;
+  if (msg) {
+    errEl.textContent = msg;
+    errEl.hidden = false;
+  } else {
+    errEl.hidden = true;
+  }
+  if (!dlg.open) dlg.showModal();
+}
+
 async function api(path, options = {}) {
   const res = await fetch(path, {
+    credentials: "same-origin",
     headers: options.body instanceof FormData ? {} : { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });
@@ -50,11 +64,40 @@ async function api(path, options = {}) {
   } catch {
     data = { detail: text };
   }
+  if (res.status === 401 && path !== "/api/auth/session") {
+    openAuthDialog(data?.detail || "Owner API key required.");
+    throw new Error("Authentication required");
+  }
   if (!res.ok) {
     throw new Error(data?.detail || `Request failed (${res.status})`);
   }
   return data;
 }
+
+document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const key = document.getElementById("auth-key-input").value.trim();
+  const errEl = document.getElementById("auth-error");
+  try {
+    await api("/api/auth/session", {
+      method: "POST",
+      body: JSON.stringify({ api_key: key }),
+    });
+    errEl.hidden = true;
+    document.getElementById("auth-key-input").value = "";
+    document.getElementById("auth-dialog").close();
+    await refreshAll();
+    showBanner("Dashboard unlocked.");
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  }
+});
+
+// Prevent Escape from bypassing the auth dialog while locked
+document.getElementById("auth-dialog")?.addEventListener("cancel", (e) => {
+  e.preventDefault();
+});
 
 // Fallback light-dismiss for browsers without native <dialog closedby>
 if (!("closedBy" in HTMLDialogElement.prototype)) {
@@ -256,6 +299,30 @@ function renderQuotesTable() {
     .join("");
 }
 
+function renderSystemStatus(status) {
+  const el = document.getElementById("system-status-list");
+  if (!el || !status) return;
+  const rows = [
+    ["Version", `v${status.version}`, "badge-neutral"],
+    ["Owner Auth (OWNER_API_KEY)", status.auth_enabled ? "Enabled" : "Open (local dev)", status.auth_enabled ? "badge-SELL" : "badge-HOLD"],
+    ["AI Reasoning Provider", status.llm_key_present ? `${status.llm_provider} (key set)` : `${status.llm_provider} (deterministic fallback)`, status.llm_key_present ? "badge-SELL" : "badge-neutral"],
+    ["Google Trends (pytrends)", status.pytrends_enabled ? "Enabled" : "Off (no fake 30)", status.pytrends_enabled ? "badge-SELL" : "badge-neutral"],
+    ["Telegram Alerts", status.alert_channels?.telegram ? "Configured" : "Not configured", status.alert_channels?.telegram ? "badge-SELL" : "badge-neutral"],
+    ["Webhook Alerts", status.alert_channels?.webhook ? "Configured" : "Not configured", status.alert_channels?.webhook ? "badge-SELL" : "badge-neutral"],
+    ["Email (SMTP) Alerts", status.alert_channels?.email ? "Configured" : "Not configured", status.alert_channels?.email ? "badge-SELL" : "badge-neutral"],
+    ["Shopify Connector", status.connectors?.shopify?.configured ? "Connected" : "Not configured", status.connectors?.shopify?.configured ? "badge-SELL" : "badge-neutral"],
+  ];
+  el.innerHTML = rows
+    .map(
+      ([label, val, cls]) => `
+        <div class="audit-item" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+          <strong>${esc(label)}</strong>
+          <span class="badge ${cls}">${esc(val)}</span>
+        </div>`
+    )
+    .join("");
+}
+
 function renderDecisionsAndSettings() {
   const s = state.settings;
   if (s) {
@@ -285,6 +352,39 @@ function renderDecisionsAndSettings() {
     )
     .join("");
 }
+
+document.getElementById("preview-digest-btn")?.addEventListener("click", async () => {
+  try {
+    const d = await api("/api/digest");
+    const box = document.getElementById("digest-preview-box");
+    box.textContent = d.text;
+    box.hidden = false;
+  } catch (err) {
+    showBanner(err.message, "error");
+  }
+});
+
+document.getElementById("send-digest-btn")?.addEventListener("click", async () => {
+  try {
+    const res = await api("/api/digest/send", { method: "POST" });
+    const box = document.getElementById("digest-preview-box");
+    box.textContent = `${res.digest.text}\n\n---\nDelivery results:\n${res.deliveries.map((x) => `${x.channel}: ${x.status}${x.error ? " (" + x.error + ")" : ""}`).join("\n")}`;
+    box.hidden = false;
+    const sentCount = res.deliveries.filter((x) => x.status === "sent").length;
+    showBanner(sentCount > 0 ? `Digest sent to ${sentCount} channel(s).` : "No alert channels configured yet — preview shown below.", sentCount > 0 ? "ok" : "error");
+  } catch (err) {
+    showBanner(err.message, "error");
+  }
+});
+
+document.getElementById("backup-db-btn")?.addEventListener("click", async () => {
+  try {
+    const b = await api("/api/admin/backup", { method: "POST" });
+    showBanner(`SQLite backup created: ${b.filename} (${b.size_bytes} bytes).`);
+  } catch (err) {
+    showBanner(err.message, "error");
+  }
+});
 
 function renderPnL() {
   const pnl = state.pnl;
@@ -365,7 +465,7 @@ function renderPnL() {
 }
 
 async function refreshAll() {
-  const [summary, products, quotes, decisions, settings, orders, pnl] = await Promise.all([
+  const [summary, products, quotes, decisions, settings, orders, pnl, sysStatus] = await Promise.all([
     api("/api/dashboard/summary"),
     api("/api/products"),
     api("/api/quotes"),
@@ -373,6 +473,7 @@ async function refreshAll() {
     api("/api/settings"),
     api("/api/orders?limit=200"),
     api("/api/pnl/summary"),
+    api("/api/system/status"),
   ]);
   state.summary = summary;
   state.products = products;
@@ -389,6 +490,7 @@ async function refreshAll() {
   renderQuotesTable();
   renderPnL();
   renderDecisionsAndSettings();
+  renderSystemStatus(sysStatus);
 }
 
 document.getElementById("order-form").addEventListener("submit", async (e) => {

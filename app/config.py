@@ -30,5 +30,24 @@ class Settings:
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
 
+    # Optional owner authentication (unset = local open mode)
+    owner_api_key: str = os.getenv("OWNER_API_KEY", "")
+
+    # Optional daily digest alerts
+    telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID", "")
+    alert_webhook_url: str = os.getenv("ALERT_WEBHOOK_URL", "")
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
+    smtp_use_tls: bool = _parse_bool(os.getenv("SMTP_USE_TLS"), default=True)
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from: str = os.getenv("SMTP_FROM", "")
+    alert_email_to: str = os.getenv("ALERT_EMAIL_TO", "")
+
+    # Optional official Shopify Admin API connector
+    shopify_store_domain: str = os.getenv("SHOPIFY_STORE_DOMAIN", "")
+    shopify_access_token: str = os.getenv("SHOPIFY_ACCESS_TOKEN", "")
+
 
 settings = Settings()
