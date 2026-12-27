@@ -6,6 +6,8 @@ const state = {
   quotes: [],
   decisions: [],
   settings: null,
+  orders: [],
+  pnl: null,
 };
 
 const CURRENCY_SYMBOLS = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
@@ -284,27 +286,173 @@ function renderDecisionsAndSettings() {
     .join("");
 }
 
+function renderPnL() {
+  const pnl = state.pnl;
+  const cur = pnl?.default_currency || state.settings?.default_currency || "INR";
+  const select = document.getElementById("order-product-select");
+  if (select) {
+    const prev = select.value;
+    select.innerHTML = state.products
+      .map((p) => `<option value="${p.id}">${esc(p.name)} (${esc(p.currency)})</option>`)
+      .join("");
+    if (prev && state.products.some((p) => String(p.id) === prev)) select.value = prev;
+  }
+
+  if (pnl) {
+    document.getElementById("pnl-net-rev").textContent = money(pnl.net_revenue, cur);
+    document.getElementById("pnl-gross-refund").textContent = `Gross ${money(pnl.gross_revenue, cur)} · Refunds ${money(pnl.total_refunds, cur)}`;
+    document.getElementById("pnl-costs").textContent = money(pnl.cogs_and_shipping + pnl.fees_and_ads, cur);
+    document.getElementById("pnl-extra-exp").textContent = `Extra expenses: ${money(pnl.extra_expenses, cur)}`;
+    const profEl = document.getElementById("pnl-profit");
+    profEl.textContent = money(pnl.actual_net_profit, cur);
+    profEl.className = `kpi-value ${pnl.actual_net_profit >= 0 ? "text-good" : "text-bad"}`;
+    document.getElementById("pnl-margin").textContent = `Margin: ${pnl.actual_margin_pct.toFixed(1)}%`;
+    document.getElementById("pnl-return-rate").textContent = `${pnl.return_rate_actual_pct.toFixed(1)}%`;
+    document.getElementById("pnl-orders-meta").textContent = `${pnl.order_count} orders (${pnl.delivered_count} delivered)`;
+
+    const vBody = document.getElementById("variance-tbody");
+    const vRows = pnl.estimated_vs_actual || [];
+    vBody.innerHTML = vRows.length
+      ? vRows
+          .map((r) => {
+            const vClass = r.variance_per_unit === null ? "" : r.variance_per_unit >= 0 ? "text-good" : "text-bad";
+            return `
+              <tr>
+                <th scope="row">${esc(r.product_name)}</th>
+                <td data-label="Orders / Units">${r.orders} / ${r.units}</td>
+                <td data-label="Est. Profit / Unit">${r.estimated_profit_per_unit !== null ? esc(money(r.estimated_profit_per_unit, r.currency)) : "—"}</td>
+                <td data-label="Actual Profit / Unit">${esc(money(r.actual_profit_per_unit, r.currency))}</td>
+                <td data-label="Variance / Unit" class="${vClass}">${r.variance_per_unit !== null ? `${r.variance_per_unit >= 0 ? "+" : ""}${esc(money(r.variance_per_unit, r.currency))}` : "—"}</td>
+                <td data-label="Actual Return %">${r.actual_return_rate_pct.toFixed(1)}%</td>
+                <td data-label="Total Actual Profit" class="${r.actual_profit_total >= 0 ? "text-good" : "text-bad"}">${esc(money(r.actual_profit_total, r.currency))}</td>
+              </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:1.25rem;">Record your first real order above to compare Estimated vs Actual profit.</td></tr>`;
+  }
+
+  const oBody = document.getElementById("orders-tbody");
+  if (!state.orders.length) {
+    oBody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:1.25rem;">No real orders recorded yet.</td></tr>`;
+    return;
+  }
+  oBody.innerHTML = state.orders
+    .map((o) => {
+      const costs = o.unit_cost_total + o.platform_fee + o.payment_fee + o.ad_spend + o.other_cost;
+      const pClass = o.actual_net_profit >= 0 ? "text-good" : "text-bad";
+      const badgeClass =
+        o.status === "DELIVERED" ? "badge-SELL" : o.status === "RETURNED" || o.status === "REFUNDED" || o.status === "CANCELLED" ? "badge-REJECT" : "badge-TEST";
+      return `
+        <tr>
+          <th scope="row">${esc(o.order_ref)}</th>
+          <td data-label="Product">${esc(o.product_name || "#" + o.product_id)}</td>
+          <td data-label="Channel">${esc(o.channel.replaceAll("_", " "))}</td>
+          <td data-label="Qty × Price">${o.quantity} × ${esc(money(o.unit_price, o.currency))}</td>
+          <td data-label="Actual Costs">${esc(money(costs, o.currency))}</td>
+          <td data-label="Refund">${esc(money(o.refund_amount, o.currency))}</td>
+          <td data-label="Net Profit" class="${pClass}">${esc(money(o.actual_net_profit, o.currency))}</td>
+          <td data-label="Status">
+            <span class="badge ${badgeClass}">${esc(o.status)}</span>
+            <select data-order-status="${o.id}" aria-label="Update status for ${esc(o.order_ref)}" style="margin-left:0.35rem;padding:0.15rem 0.3rem;font-size:0.74rem;">
+              ${["PLACED", "SHIPPED", "DELIVERED", "RETURNED", "REFUNDED", "CANCELLED"]
+                .map((st) => `<option value="${st}" ${st === o.status ? "selected" : ""}>${st}</option>`)
+                .join("")}
+            </select>
+          </td>
+        </tr>`;
+    })
+    .join("");
+}
+
 async function refreshAll() {
-  const [summary, products, quotes, decisions, settings] = await Promise.all([
+  const [summary, products, quotes, decisions, settings, orders, pnl] = await Promise.all([
     api("/api/dashboard/summary"),
     api("/api/products"),
     api("/api/quotes"),
     api("/api/decisions?limit=50"),
     api("/api/settings"),
+    api("/api/orders?limit=200"),
+    api("/api/pnl/summary"),
   ]);
   state.summary = summary;
   state.products = products;
   state.quotes = quotes;
   state.decisions = decisions;
   state.settings = settings;
+  state.orders = orders;
+  state.pnl = pnl;
 
   renderKPIs();
   renderTopOpportunities();
   renderProductsTable();
   renderLifecycleBoard();
   renderQuotesTable();
+  renderPnL();
   renderDecisionsAndSettings();
 }
+
+document.getElementById("order-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = {
+    product_id: Number(fd.get("product_id")),
+    order_ref: String(fd.get("order_ref") || "").trim() || null,
+    channel: String(fd.get("channel") || "direct_store"),
+    quantity: Number(fd.get("quantity") || 1),
+    unit_price: Number(fd.get("unit_price") || 0),
+    unit_cost_total: Number(fd.get("unit_cost_total") || 0),
+    platform_fee: Number(fd.get("platform_fee") || 0),
+    payment_fee: Number(fd.get("payment_fee") || 0),
+    ad_spend: Number(fd.get("ad_spend") || 0),
+    other_cost: Number(fd.get("other_cost") || 0),
+    status: String(fd.get("status") || "PLACED"),
+  };
+  try {
+    await api("/api/orders", { method: "POST", body: JSON.stringify(payload) });
+    e.target.reset();
+    await refreshAll();
+    showBanner("Order saved and actual P&L updated.");
+  } catch (err) {
+    showBanner(err.message, "error");
+  }
+});
+
+document.getElementById("expense-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api("/api/expenses", {
+      method: "POST",
+      body: JSON.stringify({
+        category: String(fd.get("category") || "other"),
+        amount: Number(fd.get("amount")),
+        currency: state.settings?.default_currency || "INR",
+        description: String(fd.get("description") || "").trim(),
+      }),
+    });
+    e.target.reset();
+    await refreshAll();
+    showBanner("Expense logged and actual P&L updated.");
+  } catch (err) {
+    showBanner(err.message, "error");
+  }
+});
+
+document.addEventListener("change", async (e) => {
+  const sel = e.target.closest("[data-order-status]");
+  if (!sel) return;
+  const orderId = Number(sel.dataset.orderStatus);
+  try {
+    await api(`/api/orders/${orderId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: sel.value }),
+    });
+    await refreshAll();
+    showBanner(`Order status updated to ${sel.value}.`);
+  } catch (err) {
+    showBanner(err.message, "error");
+  }
+});
 
 // Live preview inside Add dialog
 const addForm = document.getElementById("add-product-form");

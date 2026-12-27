@@ -64,6 +64,7 @@
       <button type="button" role="tab" id="tab-opportunities" aria-selected="true" class="tab-btn" data-panel="panel-opportunities">Opportunities</button>
       <button type="button" role="tab" id="tab-lifecycle" aria-selected="false" class="tab-btn" data-panel="panel-lifecycle">Lifecycle Board</button>
       <button type="button" role="tab" id="tab-quotes" aria-selected="false" class="tab-btn" data-panel="panel-quotes">Supplier Quotes</button>
+      <button type="button" role="tab" id="tab-pnl" aria-selected="false" class="tab-btn" data-panel="panel-pnl">Orders &amp; P&amp;L</button>
       <button type="button" role="tab" id="tab-decisions" aria-selected="false" class="tab-btn" data-panel="panel-decisions">Decisions &amp; Settings</button>
     </div>
 
@@ -161,7 +162,147 @@
       </div>
     </section>
 
-    <!-- Panel 4: Decisions & Settings -->
+    <!-- Panel 4: Orders & Actual P&L -->
+    <section id="panel-pnl" role="tabpanel" aria-labelledby="tab-pnl" hidden>
+      <div class="panel-inner">
+        <div class="kpi-grid" aria-label="Actual P&L summary">
+          <article class="kpi-card">
+            <span class="kpi-label">Net Revenue</span>
+            <strong class="kpi-value" id="pnl-net-rev">—</strong>
+            <span class="kpi-meta" id="pnl-gross-refund">Gross — · Refunds —</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">COGS &amp; Fees</span>
+            <strong class="kpi-value" id="pnl-costs">—</strong>
+            <span class="kpi-meta" id="pnl-extra-exp">Extra expenses: —</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Actual Net Profit</span>
+            <strong class="kpi-value" id="pnl-profit">—</strong>
+            <span class="kpi-meta" id="pnl-margin">Margin: —</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Actual Return Rate</span>
+            <strong class="kpi-value" id="pnl-return-rate">—</strong>
+            <span class="kpi-meta" id="pnl-orders-meta">— orders</span>
+          </article>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h2>Record Real Order</h2>
+            <p class="muted">Track actual selling price, COGS, fees, ad spend, and refunds.</p>
+            <form id="order-form" class="form-grid">
+              <label class="span-2">
+                <span>Product *</span>
+                <select name="product_id" id="order-product-select" required></select>
+              </label>
+              <label>
+                <span>Order Ref (idempotency)</span>
+                <input type="text" name="order_ref" placeholder="Optional e.g. INV-1001">
+              </label>
+              <label>
+                <span>Channel</span>
+                <select name="channel">
+                  <option value="direct_store">Direct Store</option>
+                  <option value="marketplace">Marketplace</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="offline">Offline</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label><span>Quantity</span><input type="number" min="1" name="quantity" value="1" required></label>
+              <label><span>Unit Price *</span><input type="number" step="0.01" min="0" name="unit_price" required></label>
+              <label><span>Total Actual COGS + Ship *</span><input type="number" step="0.01" min="0" name="unit_cost_total" required></label>
+              <label><span>Platform Fee</span><input type="number" step="0.01" min="0" name="platform_fee" value="0"></label>
+              <label><span>Payment Fee</span><input type="number" step="0.01" min="0" name="payment_fee" value="0"></label>
+              <label><span>Ad Spend</span><input type="number" step="0.01" min="0" name="ad_spend" value="0"></label>
+              <label><span>Other Cost</span><input type="number" step="0.01" min="0" name="other_cost" value="0"></label>
+              <label>
+                <span>Status</span>
+                <select name="status">
+                  <option value="PLACED">PLACED</option>
+                  <option value="SHIPPED">SHIPPED</option>
+                  <option value="DELIVERED">DELIVERED</option>
+                  <option value="RETURNED">RETURNED</option>
+                  <option value="REFUNDED">REFUNDED</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+              </label>
+              <button type="submit" class="btn btn-primary span-2">Save Order</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Record Business Expense</h2>
+            <p class="muted">Track overhead not tied to a single order (software, samples, packaging, tax).</p>
+            <form id="expense-form" class="form-stack">
+              <label>
+                <span>Category</span>
+                <select name="category">
+                  <option value="ads">Ads</option>
+                  <option value="inventory_purchase">Inventory Purchase</option>
+                  <option value="shipping">Shipping</option>
+                  <option value="packaging">Packaging</option>
+                  <option value="software">Software / Tools</option>
+                  <option value="tax">Tax / GST</option>
+                  <option value="refund">Refund Adjustment</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label><span>Amount *</span><input type="number" step="0.01" min="0.01" name="amount" required></label>
+              <label><span>Description *</span><input type="text" name="description" required placeholder="e.g., Sample order courier fee"></label>
+              <button type="submit" class="btn btn-secondary">Log Expense</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2 id="variance-table-caption">Estimated vs Actual Profit (Learning Feedback)</h2>
+          <span class="muted">Shows where real orders beat or miss the pre-launch estimate</span>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="variance-table-caption" class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Orders / Units</th>
+                <th>Est. Profit / Unit</th>
+                <th>Actual Profit / Unit</th>
+                <th>Variance / Unit</th>
+                <th>Actual Return %</th>
+                <th>Total Actual Profit</th>
+              </tr>
+            </thead>
+            <tbody id="variance-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="section-head">
+          <h2 id="orders-table-caption">Recent Orders</h2>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="orders-table-caption" class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order Ref</th>
+                <th>Product</th>
+                <th>Channel</th>
+                <th>Qty × Price</th>
+                <th>Actual Costs</th>
+                <th>Refund</th>
+                <th>Net Profit</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="orders-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 5: Decisions & Settings -->
     <section id="panel-decisions" role="tabpanel" aria-labelledby="tab-decisions" hidden>
       <div class="panel-inner two-col">
         <div class="card">

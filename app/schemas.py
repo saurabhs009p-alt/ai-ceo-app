@@ -148,3 +148,41 @@ class LegacyProductInput(BaseModel):
     ad_cost: float = Field(default=0, ge=0)
     return_rate_pct: float = Field(default=5.0, ge=0, le=100)
     other_cost: float = Field(default=0, ge=0)
+
+
+OrderChannel = Literal["direct_store", "marketplace", "whatsapp", "instagram", "offline", "other"]
+OrderStatus = Literal["PLACED", "SHIPPED", "DELIVERED", "RETURNED", "REFUNDED", "CANCELLED"]
+ExpenseCategory = Literal["ads", "inventory_purchase", "shipping", "software", "packaging", "refund", "tax", "other"]
+
+
+class OrderCreate(BaseModel):
+    order_ref: Optional[str] = Field(default=None, max_length=128)
+    product_id: int = Field(..., ge=1)
+    channel: OrderChannel = "direct_store"
+    quantity: int = Field(default=1, ge=1)
+    unit_price: float = Field(..., ge=0)
+    unit_cost_total: float = Field(..., ge=0, description="Actual total COGS + shipping + customs + tax for the order")
+    platform_fee: float = Field(default=0, ge=0)
+    payment_fee: float = Field(default=0, ge=0)
+    ad_spend: float = Field(default=0, ge=0)
+    refund_amount: float = Field(default=0, ge=0)
+    other_cost: float = Field(default=0, ge=0)
+    status: OrderStatus = "PLACED"
+    currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
+    notes: str = Field(default="", max_length=500)
+
+
+class OrderStatusUpdate(BaseModel):
+    status: OrderStatus
+    refund_amount: Optional[float] = Field(default=None, ge=0)
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class ExpenseCreate(BaseModel):
+    product_id: Optional[int] = Field(default=None, ge=1)
+    category: ExpenseCategory = "other"
+    amount: float = Field(..., gt=0)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+    description: str = Field(..., min_length=1, max_length=300)
+    incurred_at: Optional[str] = Field(default=None, max_length=40)
+

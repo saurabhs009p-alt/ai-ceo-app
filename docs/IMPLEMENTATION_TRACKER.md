@@ -30,10 +30,9 @@ Status legend:
 | Owner Approval Gate & Spending Limit | Approve/Reject/Optimize actions with hard `owner_spending_limit` enforcement + audit log | `DONE` |
 | Idempotent Mission Tracking | Unique `idempotency_key` on evaluations, decisions, and missions | `DONE` |
 | CSV Import Adapter (`app/sources.py`) | Validates rows, supports both legacy 5-col CSV and extended landed-cost CSV | `DONE` |
-| AI CEO Reasoning Layer (`app/reasoning.py`) | Deterministic evidence-backed brief (works offline); pluggable LLM interface ready | `PARTIAL` |
-| Owner Approval Dashboard UI (`app/static/`) | Opportunities table, live unit-economics modal, lifecycle board, supplier quotes, decisions & settings | `DONE` |
-| Automated Tests (`tests/`) | Unit + API integration tests covering math, guardrails, DB, CSV, approvals, lifecycle | `DONE` |
+| AI CEO Reasoning Layer (`app/reasoning.py`) | Deterministic evidence-backed brief + optional Gemini/OpenAI zero-dep HTTP hooks with honest fallback | `DONE` |
+| Owner Approval Dashboard UI (`app/static/`) | Opportunities, Lifecycle Board, Supplier Quotes, **Orders & P&L**, Decisions & Settings | `DONE` |
+| Orders, Refunds & Actual P&L Ledger (`app/db.py`, `app/api.py`) | Idempotent orders, refund/return profit math, extra expenses, Estimated vs Actual variance per product | `DONE` |
+| Automated Tests (`tests/`) | Unit + DB + API integration tests covering math, guardrails, lifecycle, CSV, approvals, P&L, LLM fallback | `DONE` |
 | Live Marketplace / Supplier APIs | Amazon/Flipkart/Shopify/IndiaMART official connectors | `PLANNED` |
-| Live LLM Reasoning Integration | Wire Gemini/OpenAI API key when provided | `PLANNED` |
-| Real Order, Payment & Return Reconciliation | Orders table, refunds, cash flow ledger | `PLANNED` |
 | Notifications / Alerts | Daily digest via email/Telegram/webhook | `PLANNED` |

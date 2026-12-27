@@ -145,10 +145,47 @@ CREATE TABLE IF NOT EXISTS missions (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_ref TEXT NOT NULL UNIQUE,
+    product_id INTEGER NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'direct_store',
+    quantity INTEGER NOT NULL DEFAULT 1,
+    unit_price REAL NOT NULL,
+    gross_revenue REAL NOT NULL,
+    unit_cost_total REAL NOT NULL,
+    platform_fee REAL NOT NULL DEFAULT 0,
+    payment_fee REAL NOT NULL DEFAULT 0,
+    ad_spend REAL NOT NULL DEFAULT 0,
+    refund_amount REAL NOT NULL DEFAULT 0,
+    other_cost REAL NOT NULL DEFAULT 0,
+    actual_net_profit REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PLACED',
+    currency TEXT NOT NULL DEFAULT 'INR',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER,
+    category TEXT NOT NULL DEFAULT 'other',
+    amount REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    description TEXT NOT NULL,
+    incurred_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_evaluations_product ON evaluations(product_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_quotes_product ON supplier_quotes(product_id, landed_cost ASC);
 CREATE INDEX IF NOT EXISTS idx_decisions_product ON decisions(product_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_optimizations_product ON optimization_logs(product_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_product ON orders(product_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_expenses_product ON expenses(product_id, id DESC);
 """
 
 
@@ -654,6 +691,281 @@ class Database:
             d["result"] = json.loads(d.pop("result_json"))
             out.append(d)
         return out
+
+    # ---------- ORDERS & ACTUAL P&L LEDGER ----------
+    @staticmethod
+    def _calc_order_profit(
+        *,
+        status: str,
+        gross_revenue: float,
+        unit_cost_total: float,
+        platform_fee: float,
+        payment_fee: float,
+        ad_spend: float,
+        refund_amount: float,
+        other_cost: float,
+    ) -> float:
+        if status == "CANCELLED":
+            # Cancelled orders earn zero sales revenue; keep unrecoverable fees/ads/other.
+            return round(-(payment_fee + ad_spend + other_cost), 2)
+        return round(gross_revenue - refund_amount - unit_cost_total - platform_fee - payment_fee - ad_spend - other_cost, 2)
+
+    def create_order(self, data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        now = utc_now_iso()
+        qty = max(1, int(data.get("quantity", 1)))
+        unit_price = round(float(data["unit_price"]), 2)
+        gross_revenue = round(qty * unit_price, 2)
+        unit_cost_total = round(float(data["unit_cost_total"]), 2)
+        platform_fee = round(float(data.get("platform_fee", 0)), 2)
+        payment_fee = round(float(data.get("payment_fee", 0)), 2)
+        ad_spend = round(float(data.get("ad_spend", 0)), 2)
+        refund_amount = round(float(data.get("refund_amount", 0)), 2)
+        other_cost = round(float(data.get("other_cost", 0)), 2)
+        status = data.get("status", "PLACED")
+        order_ref = (data.get("order_ref") or "").strip()
+
+        if order_ref:
+            with self.connect() as conn:
+                existing = conn.execute("SELECT * FROM orders WHERE order_ref = ?", (order_ref,)).fetchone()
+                if existing:
+                    return dict(existing), False
+        else:
+            order_ref = f"ORD-{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+
+        actual_profit = self._calc_order_profit(
+            status=status,
+            gross_revenue=gross_revenue,
+            unit_cost_total=unit_cost_total,
+            platform_fee=platform_fee,
+            payment_fee=payment_fee,
+            ad_spend=ad_spend,
+            refund_amount=refund_amount,
+            other_cost=other_cost,
+        )
+
+        product = self.get_product(int(data["product_id"]))
+        currency = (data.get("currency") or (product["currency"] if product else settings.default_currency)).upper()
+
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO orders (
+                    order_ref, product_id, channel, quantity, unit_price, gross_revenue,
+                    unit_cost_total, platform_fee, payment_fee, ad_spend, refund_amount,
+                    other_cost, actual_net_profit, status, currency, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order_ref,
+                    int(data["product_id"]),
+                    data.get("channel", "direct_store"),
+                    qty,
+                    unit_price,
+                    gross_revenue,
+                    unit_cost_total,
+                    platform_fee,
+                    payment_fee,
+                    ad_spend,
+                    refund_amount,
+                    other_cost,
+                    actual_profit,
+                    status,
+                    currency,
+                    data.get("notes", ""),
+                    now,
+                    now,
+                ),
+            )
+            oid = cur.lastrowid
+            row = conn.execute(
+                """
+                SELECT o.*, p.name AS product_name
+                FROM orders o JOIN products p ON p.id = o.product_id
+                WHERE o.id = ?
+                """,
+                (oid,),
+            ).fetchone()
+        return dict(row), True
+
+    def update_order_status(
+        self,
+        order_id: int,
+        *,
+        status: str,
+        refund_amount: Optional[float] = None,
+        notes: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+            if not row:
+                return None
+            existing = dict(row)
+            new_refund = round(float(refund_amount), 2) if refund_amount is not None else existing["refund_amount"]
+            if status in {"REFUNDED", "RETURNED"} and refund_amount is None and new_refund == 0:
+                new_refund = existing["gross_revenue"]
+            new_notes = notes if notes is not None else existing["notes"]
+            actual_profit = self._calc_order_profit(
+                status=status,
+                gross_revenue=existing["gross_revenue"],
+                unit_cost_total=existing["unit_cost_total"],
+                platform_fee=existing["platform_fee"],
+                payment_fee=existing["payment_fee"],
+                ad_spend=existing["ad_spend"],
+                refund_amount=new_refund,
+                other_cost=existing["other_cost"],
+            )
+            conn.execute(
+                """
+                UPDATE orders SET status = ?, refund_amount = ?, actual_net_profit = ?, notes = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (status, new_refund, actual_profit, new_notes, utc_now_iso(), order_id),
+            )
+            updated = conn.execute(
+                """
+                SELECT o.*, p.name AS product_name
+                FROM orders o JOIN products p ON p.id = o.product_id
+                WHERE o.id = ?
+                """,
+                (order_id,),
+            ).fetchone()
+        return dict(updated) if updated else None
+
+    def list_orders(self, product_id: Optional[int] = None, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            if product_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT o.*, p.name AS product_name
+                    FROM orders o JOIN products p ON p.id = o.product_id
+                    WHERE o.product_id = ?
+                    ORDER BY o.id DESC LIMIT ?
+                    """,
+                    (product_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT o.*, p.name AS product_name
+                    FROM orders o JOIN products p ON p.id = o.product_id
+                    ORDER BY o.id DESC LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def create_expense(self, data: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        incurred = data.get("incurred_at") or now[:10]
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO expenses (product_id, category, amount, currency, description, incurred_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    data.get("product_id"),
+                    data.get("category", "other"),
+                    round(float(data["amount"]), 2),
+                    data.get("currency", settings.default_currency).upper(),
+                    data["description"].strip(),
+                    incurred,
+                    now,
+                ),
+            )
+            eid = cur.lastrowid
+            row = conn.execute(
+                """
+                SELECT e.*, p.name AS product_name
+                FROM expenses e LEFT JOIN products p ON p.id = e.product_id
+                WHERE e.id = ?
+                """,
+                (eid,),
+            ).fetchone()
+        return dict(row)
+
+    def list_expenses(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT e.*, p.name AS product_name
+                FROM expenses e LEFT JOIN products p ON p.id = e.product_id
+                ORDER BY e.id DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_pnl_summary(self) -> dict[str, Any]:
+        orders = self.list_orders(limit=500)
+        expenses = self.list_expenses(limit=500)
+
+        active = [o for o in orders if o["status"] != "CANCELLED"]
+        delivered = [o for o in orders if o["status"] == "DELIVERED"]
+        returned = [o for o in orders if o["status"] in {"RETURNED", "REFUNDED"}]
+
+        gross_revenue = sum(o["gross_revenue"] for o in active)
+        total_refunds = sum(o["refund_amount"] for o in active)
+        net_revenue = gross_revenue - total_refunds
+        cogs = sum(o["unit_cost_total"] for o in active)
+        fees_and_ads = sum(o["platform_fee"] + o["payment_fee"] + o["ad_spend"] + o["other_cost"] for o in active)
+        order_profit = sum(o["actual_net_profit"] for o in orders)
+        extra_expenses = sum(e["amount"] for e in expenses)
+        actual_net_profit = order_profit - extra_expenses
+
+        actual_margin_pct = (actual_net_profit / net_revenue * 100.0) if net_revenue > 0 else 0.0
+        return_rate_actual = (len(returned) / len(active) * 100.0) if active else 0.0
+
+        # Estimated vs Actual learning variance per product
+        by_product: dict[int, dict[str, Any]] = {}
+        for o in active:
+            pid = o["product_id"]
+            bucket = by_product.setdefault(
+                pid,
+                {"product_id": pid, "product_name": o["product_name"], "currency": o["currency"], "units": 0, "orders": 0, "actual_profit_total": 0.0, "returns": 0},
+            )
+            bucket["units"] += o["quantity"]
+            bucket["orders"] += 1
+            bucket["actual_profit_total"] += o["actual_net_profit"]
+            if o["status"] in {"RETURNED", "REFUNDED"}:
+                bucket["returns"] += 1
+
+        variance_rows = []
+        for pid, b in by_product.items():
+            latest = self.get_latest_evaluation(pid)
+            est_per_unit = latest["net_profit"] if latest else None
+            actual_per_unit = b["actual_profit_total"] / b["units"] if b["units"] else 0.0
+            variance_rows.append({
+                "product_id": pid,
+                "product_name": b["product_name"],
+                "currency": b["currency"],
+                "orders": b["orders"],
+                "units": b["units"],
+                "actual_return_rate_pct": round(b["returns"] / b["orders"] * 100.0, 1) if b["orders"] else 0.0,
+                "estimated_profit_per_unit": round(est_per_unit, 2) if est_per_unit is not None else None,
+                "actual_profit_per_unit": round(actual_per_unit, 2),
+                "variance_per_unit": round(actual_per_unit - est_per_unit, 2) if est_per_unit is not None else None,
+                "actual_profit_total": round(b["actual_profit_total"], 2),
+            })
+
+        return {
+            "order_count": len(orders),
+            "active_order_count": len(active),
+            "delivered_count": len(delivered),
+            "returned_or_refunded_count": len(returned),
+            "return_rate_actual_pct": round(return_rate_actual, 2),
+            "gross_revenue": round(gross_revenue, 2),
+            "total_refunds": round(total_refunds, 2),
+            "net_revenue": round(net_revenue, 2),
+            "cogs_and_shipping": round(cogs, 2),
+            "fees_and_ads": round(fees_and_ads, 2),
+            "order_profit": round(order_profit, 2),
+            "extra_expenses": round(extra_expenses, 2),
+            "actual_net_profit": round(actual_net_profit, 2),
+            "actual_margin_pct": round(actual_margin_pct, 2),
+            "estimated_vs_actual": variance_rows,
+            "default_currency": self.get_settings()["default_currency"],
+        }
 
     # ---------- SEED ----------
     def seed_from_csv_if_empty(self, csv_path: str | None = None) -> int:

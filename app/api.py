@@ -14,9 +14,12 @@ from app.finance import calculate_unit_economics
 from app.lifecycle import OPTIMIZATION_PLAYBOOK, validate_lifecycle_transition
 from app.schemas import (
     EvaluateRequest,
+    ExpenseCreate,
     LegacyProductInput,
     LifecycleTransitionRequest,
     OptimizationLogCreate,
+    OrderCreate,
+    OrderStatusUpdate,
     OwnerDecisionCreate,
     ProductCreate,
     ProductUpdate,
@@ -347,6 +350,45 @@ def create_router(db: Database) -> APIRouter:
             "imported": imported,
             "errors": errors,
         }
+
+    # ---------- ORDERS, EXPENSES & ACTUAL P&L ----------
+    @router.get("/api/orders")
+    def list_orders(product_id: Optional[int] = Query(default=None), limit: int = Query(default=200, ge=1, le=500)) -> list[dict[str, Any]]:
+        return db.list_orders(product_id=product_id, limit=limit)
+
+    @router.post("/api/orders", status_code=201)
+    def create_order(payload: OrderCreate) -> dict[str, Any]:
+        if not db.get_product(payload.product_id):
+            raise HTTPException(status_code=404, detail="Product not found")
+        order, created = db.create_order(payload.model_dump())
+        order["created"] = created
+        return order
+
+    @router.patch("/api/orders/{order_id}")
+    def update_order(order_id: int, payload: OrderStatusUpdate) -> dict[str, Any]:
+        updated = db.update_order_status(
+            order_id,
+            status=payload.status,
+            refund_amount=payload.refund_amount,
+            notes=payload.notes,
+        )
+        if not updated:
+            raise HTTPException(status_code=404, detail="Order not found")
+        return updated
+
+    @router.get("/api/expenses")
+    def list_expenses(limit: int = Query(default=200, ge=1, le=500)) -> list[dict[str, Any]]:
+        return db.list_expenses(limit=limit)
+
+    @router.post("/api/expenses", status_code=201)
+    def create_expense(payload: ExpenseCreate) -> dict[str, Any]:
+        if payload.product_id is not None and not db.get_product(payload.product_id):
+            raise HTTPException(status_code=404, detail="Product not found")
+        return db.create_expense(payload.model_dump())
+
+    @router.get("/api/pnl/summary")
+    def get_pnl_summary() -> dict[str, Any]:
+        return db.get_pnl_summary()
 
     # ---------- MISSIONS & SETTINGS ----------
     @router.get("/api/missions")

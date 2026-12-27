@@ -206,3 +206,95 @@ def test_sqlite_idempotency_quotes_and_decisions():
             idempotency_key="dec-key-1",
         )
         assert d1["id"] == d2["id"]
+
+
+def test_orders_refunds_expenses_and_pnl_variance():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Database(os.path.join(tmp, "pnl.db"))
+        p, _ = db.upsert_product({
+            "name": "Wireless Earbuds Case",
+            "cost": 120,
+            "selling_price": 499,
+            "shipping_cost": 50,
+            "platform_fee": 30,
+            "payment_fee": 15,
+            "ad_cost": 60,
+            "return_rate_pct": 5,
+            "demand_score": 75,
+        })
+        run_product_evaluation(db, p["id"])
+
+        # Order 1: idempotent delivered order (2 units @ 499 = 998 gross)
+        o1, created1 = db.create_order({
+            "order_ref": "INV-1001",
+            "product_id": p["id"],
+            "quantity": 2,
+            "unit_price": 499,
+            "unit_cost_total": 340,
+            "platform_fee": 60,
+            "payment_fee": 30,
+            "ad_spend": 120,
+            "status": "DELIVERED",
+        })
+        o1_dup, created_dup = db.create_order({
+            "order_ref": "INV-1001",
+            "product_id": p["id"],
+            "quantity": 2,
+            "unit_price": 499,
+            "unit_cost_total": 340,
+        })
+        assert created1 and not created_dup and o1["id"] == o1_dup["id"]
+        assert o1["actual_net_profit"] == 448.0
+
+        # Order 2: placed then refunded -> auto-refunds gross_revenue
+        o2, _ = db.create_order({
+            "order_ref": "INV-1002",
+            "product_id": p["id"],
+            "quantity": 1,
+            "unit_price": 499,
+            "unit_cost_total": 170,
+            "platform_fee": 30,
+            "payment_fee": 15,
+            "ad_spend": 50,
+            "status": "PLACED",
+        })
+        updated = db.update_order_status(o2["id"], status="REFUNDED")
+        assert updated is not None
+        assert updated["refund_amount"] == 499.0
+        assert updated["actual_net_profit"] == -265.0
+
+        # Extra business overhead expense
+        db.create_expense({"category": "packaging", "amount": 80, "description": "Poly mailers"})
+
+        pnl = db.get_pnl_summary()
+        assert pnl["order_count"] == 2
+        assert pnl["delivered_count"] == 1
+        assert pnl["returned_or_refunded_count"] == 1
+        assert pnl["return_rate_actual_pct"] == 50.0
+        assert pnl["order_profit"] == 183.0
+        assert pnl["extra_expenses"] == 80.0
+        assert pnl["actual_net_profit"] == 103.0
+        assert len(pnl["estimated_vs_actual"]) == 1
+        assert pnl["estimated_vs_actual"][0]["variance_per_unit"] is not None
+
+
+def test_reasoning_llm_fallback_label():
+    from app import reasoning
+    from app import config
+
+    orig_provider = config.settings.llm_provider
+    try:
+        object.__setattr__(config.settings, "llm_provider", "gemini")
+        econ = calculate_unit_economics(cost=100, selling_price=400, shipping_cost=40, platform_fee=20, ad_cost=30)
+        ev = evaluate_product(economics=econ, listings=40, reviews=50, demand_score=70, demand_source="manual")
+        brief = reasoning.generate_ceo_brief(
+            product={"name": "Test Item", "category": "General", "currency": "INR", "lifecycle_stage": "TESTING", "optimization_attempts": 0, "demand_score": 70},
+            evaluation=ev,
+            best_quote=None,
+            past_decisions=[],
+        )
+        assert "deterministic (fallback" in brief["provider"]
+        assert "summary" in brief and len(brief["next_actions"]) >= 1
+    finally:
+        object.__setattr__(config.settings, "llm_provider", orig_provider)
+
