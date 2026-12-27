@@ -25,7 +25,7 @@ jobs:
         run: python -m py_compile main.py app/*.py tests/*.py
 
       - name: Run unit & integration tests
-        run: pytest -v
+        run: python -m pytest -v
 
       - name: Live server smoke check
         run: |

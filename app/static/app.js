@@ -38,8 +38,22 @@ function showBanner(msg, kind = "ok") {
   }, 5000);
 }
 
+function openAuthDialog(msg = "") {
+  const dlg = document.getElementById("auth-dialog");
+  const errEl = document.getElementById("auth-error");
+  if (!dlg) return;
+  if (msg) {
+    errEl.textContent = msg;
+    errEl.hidden = false;
+  } else {
+    errEl.hidden = true;
+  }
+  if (!dlg.open) dlg.showModal();
+}
+
 async function api(path, options = {}) {
   const res = await fetch(path, {
+    credentials: "same-origin",
     headers: options.body instanceof FormData ? {} : { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });
@@ -50,11 +64,40 @@ async function api(path, options = {}) {
   } catch {
     data = { detail: text };
   }
+  if (res.status === 401 && path !== "/api/auth/session") {
+    openAuthDialog(data?.detail || "Owner API key required.");
+    throw new Error("Authentication required");
+  }
   if (!res.ok) {
     throw new Error(data?.detail || `Request failed (${res.status})`);
   }
   return data;
 }
+
+document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const key = document.getElementById("auth-key-input").value.trim();
+  const errEl = document.getElementById("auth-error");
+  try {
+    await api("/api/auth/session", {
+      method: "POST",
+      body: JSON.stringify({ api_key: key }),
+    });
+    errEl.hidden = true;
+    document.getElementById("auth-key-input").value = "";
+    document.getElementById("auth-dialog").close();
+    await refreshAll();
+    showBanner("Dashboard unlocked.");
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  }
+});
+
+// Prevent Escape from bypassing the auth dialog while locked
+document.getElementById("auth-dialog")?.addEventListener("cancel", (e) => {
+  e.preventDefault();
+});
 
 // Fallback light-dismiss for browsers without native <dialog closedby>
 if (!("closedBy" in HTMLDialogElement.prototype)) {

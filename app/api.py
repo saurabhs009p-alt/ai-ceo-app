@@ -40,6 +40,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def create_public_router() -> APIRouter:
+    import hmac
+
     pub = APIRouter()
 
     @pub.get("/health")
@@ -51,6 +53,30 @@ def create_public_router() -> APIRouter:
             "auto_purchase": "locked_requires_owner_approval",
             "auth_enabled": is_auth_enabled(),
         }
+
+    @pub.post("/api/auth/session")
+    def create_auth_session(payload: dict[str, Any] = Body(default={})) -> Response:
+        expected = settings.owner_api_key.strip()
+        if not expected:
+            return JSONResponse({"auth_enabled": False, "authenticated": True})
+        provided = str(payload.get("api_key") or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=401, detail="Invalid owner access key")
+        resp = JSONResponse({"auth_enabled": True, "authenticated": True})
+        resp.set_cookie(
+            key="ai_ceo_api_key",
+            value=provided,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+        return resp
+
+    @pub.post("/api/auth/logout")
+    def clear_auth_session() -> Response:
+        resp = JSONResponse({"authenticated": False})
+        resp.delete_cookie(key="ai_ceo_api_key", path="/")
+        return resp
 
     return pub
 

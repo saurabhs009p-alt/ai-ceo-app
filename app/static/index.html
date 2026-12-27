@@ -499,6 +499,26 @@
     <div class="dialog-inner" id="detail-dialog-body"></div>
   </dialog>
 
+  <!-- Dialog 4: Owner API Key Login (only shown when OWNER_API_KEY is enabled) -->
+  <dialog id="auth-dialog" closedby="none" aria-labelledby="auth-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="auth-dialog-title">Owner Access Required</h2>
+      </div>
+      <p class="muted">This instance is protected by <code>OWNER_API_KEY</code>. Enter your key to unlock the dashboard.</p>
+      <form id="auth-form" class="form-stack">
+        <label>
+          <span>Owner API Key</span>
+          <input type="password" id="auth-key-input" autocomplete="current-password" required autofocus placeholder="Enter OWNER_API_KEY">
+        </label>
+        <p id="auth-error" class="text-bad" style="margin:0;font-size:0.82rem;" hidden></p>
+        <div class="dialog-actions">
+          <button type="submit" class="btn btn-primary">Unlock Dashboard</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
   <script src="/static/app.js" defer></script>
 </body>
 </html>
